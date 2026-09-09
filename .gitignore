@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editors and local agent state
+.idea
+.vscode
+.claude/
+**/.claude/
+.mcp.json
+
+# Shell dotfiles mounted into the Claude Code sandbox
+.bash_profile
+.bashrc
+.gitconfig
+.profile
+.ripgreprc
+.zprofile
+.zshrc
