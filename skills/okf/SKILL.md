@@ -1,0 +1,260 @@
+---
+name: okf
+description: >
+  Open Knowledge Format (OKF v0.2) is the mandatory documentation format for all
+  repositories: every Markdown document carries YAML frontmatter with a `type`,
+  every directory has an `index.md`, and the repo root has a bundle-root
+  `index.md`. Use this skill ALWAYS BEFORE creating or editing ANY `.md` file —
+  including files under `docs/`, `specs/`, `adr/`, `README`-adjacent docs, and
+  the root `index.md`. Also use it when asked to convert a repo to OKF, add or
+  fix documentation frontmatter, refresh an `index.md` or `log.md`, check
+  whether docs are OKF-conformant, or when a hook reports an OKF violation.
+---
+
+# OKF — Open Knowledge Format for repository docs
+
+Spec: <https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md> (v0.2).
+Condensed field reference: [REFERENCE.md](REFERENCE.md). One-time repo conversion:
+[MIGRATION.md](MIGRATION.md).
+
+**Plain Markdown docs are no longer acceptable.** Every `.md` file this repo ships is
+either a *concept document* (has frontmatter) or a *reserved file* (`index.md`,
+`log.md` — never frontmatter, except the bundle root's `okf_version`).
+
+---
+
+## 0. The 30-second rule set
+
+Before you write a Markdown file, answer three questions:
+
+| Question | Answer |
+|---|---|
+| Is it `index.md` or `log.md`? | Reserved file → §3 / §4. **No frontmatter** (except bundle-root `okf_version`). |
+| Is it any other `.md`? | Concept document → **must** open with a frontmatter block containing a non-empty `type`. |
+| Did I add, rename, delete or retitle a document? | Update the enclosing `index.md`, and append an entry to the nearest `log.md`. |
+
+Then run the validator (§6). Do not report documentation work as done until it exits 0.
+
+---
+
+## 1. Bundle layout
+
+The **bundle root is the repository root**. Typical shape:
+
+```
+index.md                 # bundle root: okf_version + links into docs/ and specs/
+log.md                   # optional, repo-level documentation history
+docs/
+  index.md
+  architecture.md
+  runbooks/
+    index.md
+    failover.md
+specs/
+  index.md
+  order-api.md
+references/              # convention: mirrored external material, code, run instructions
+```
+
+Rules:
+
+1. The repo root **must** have `index.md`, and it is the only place `okf_version` appears:
+   frontmatter is exactly `okf_version: "0.2"`.
+2. Every directory that contains concept documents **should** have its own `index.md`.
+3. Existing `docs/` and `specs/` trees keep their paths — OKF is a format change, not a
+   reorganisation. Do not move files just to adopt OKF.
+4. `README.md` stays a human-facing README. It is **not** part of the knowledge tree:
+   list it in `.okfignore` (§5) rather than bolting frontmatter onto it, and point readers
+   to `index.md` from it.
+
+---
+
+## 2. Concept documents
+
+Minimum viable document:
+
+```markdown
+---
+type: Specification
+title: Order API
+description: Contract and semantics of the public order-placement API.
+---
+
+# Overview
+...
+```
+
+### Frontmatter fields
+
+**Required**
+
+- `type` — short string naming the kind of concept. Non-empty. This is the *only*
+  hard requirement in the spec.
+
+**Recommended on every doc**
+
+- `title` — human-readable display name.
+- `description` — one sentence. Reused verbatim as the `index.md` entry description.
+- `tags` — YAML list of strings, e.g. `[orders, api, public]`.
+- `resource` — URI of the underlying asset, when the doc describes something that exists
+  elsewhere (a table, a service, a dashboard, a repo).
+
+**Provenance / trust / lifecycle** — add when known, never invent:
+
+```yaml
+generated: { by: reference_agent/gemini-2.5-pro, at: 2026-05-28T14:30:00Z }
+verified:  { by: "human:sergei.beilin2", at: 2026-06-30T14:00:00Z }
+status: stable            # draft | stable | deprecated  (default: stable)
+stale_after: 2027-01-01T00:00:00Z
+sources:
+  - id: rfc-orders
+    resource: https://example.com/rfc/orders
+    title: Orders RFC
+    author: "human:jdoe"
+    last_modified: 2026-04-02T09:00:00Z
+```
+
+Actor strings take one of three forms: `<producer>/<version>` for agents,
+`human:<id>` for people, `process:<id>` for automation. Quote values containing `:`.
+Datetimes are ISO 8601 **with an explicit UTC offset** (`2026-06-30T14:00:00Z`).
+
+Trust tier is *derived*, never written: no `verified` → unverified; only non-`human:`
+actors → machine-confirmed; any `human:` actor → human-reviewed. So **never write a
+`verified` entry on a human's behalf** — that silently upgrades the trust tier. When you
+author a doc, write `generated`, and leave `verified` for the reviewer.
+
+### Type vocabulary
+
+`type` is free-form, but stay consistent within a repo. Reuse a value already present in
+the repo before coining a new one (`grep -h '^type:' -r docs specs | sort | uniq -c`).
+House vocabulary for service repos:
+
+`Service` · `Specification` · `Architecture` · `ADR` · `Runbook` · `Playbook` ·
+`How-To` · `Reference` · `Concept` · `Data Model` · `BigQuery Table` · `Metric` ·
+`API` · `Attested Computation`
+
+### Body
+
+Plain Markdown. Conventional headings when they apply: `# Schema` (structured asset
+description), `# Examples`, `# Computation` (Attested Computation only). Keep the H1 out
+of the body if `title` already carries it, or repeat it — both are conformant; be
+consistent per repo.
+
+### Cross-links
+
+Prefer **bundle-relative absolute** links — `[customers](/specs/customers.md)` — they
+survive file moves within the bundle. Relative (`./sibling.md`) is allowed. Always link
+to the `.md` file, not a rendered URL. Broken links are tolerated by consumers, so a link
+to a doc you are about to write is fine.
+
+For `type: Attested Computation` documents (`runtime` is required, agents may supply
+parameter *values* but must never edit the computation) see [REFERENCE.md](REFERENCE.md).
+
+---
+
+## 3. `index.md` (reserved)
+
+No frontmatter, except the bundle root, which carries **only** `okf_version: "0.2"`.
+Body is one or more `#` sections of bullet entries. Entry descriptions are copied from
+the linked document's `description`. Directory entries end with `/`.
+
+```markdown
+# Specifications
+
+* [Order API](order-api.md) - Contract and semantics of the public order-placement API.
+* [Pricing](pricing.md) - How list price, discounts and taxes compose into a final price.
+
+# Subdirectories
+
+* [runbooks/](runbooks/) - Operational procedures for on-call engineers.
+```
+
+Regenerate rather than hand-maintain:
+
+```bash
+python3 "$OKF_SKILL/scripts/okf_index.py" .            # every directory, recursively
+python3 "$OKF_SKILL/scripts/okf_index.py" docs/runbooks --no-recurse
+```
+
+`okf_index.py` preserves existing section headings for links it still finds, so
+hand-authored grouping survives a refresh.
+
+---
+
+## 4. `log.md` (reserved)
+
+Optional, at any level; records the history of that scope, **newest first**. No
+frontmatter. Date headings are ISO `YYYY-MM-DD`.
+
+```markdown
+# Directory Update Log
+
+## 2026-09-16
+* **Creation**: Added [Order API](/specs/order-api.md).
+* **Update**: Reworked failover steps in [Failover](/docs/runbooks/failover.md).
+```
+
+Leading bold word is convention: `**Creation**`, `**Update**`, `**Deprecation**`,
+`**Initialization**`. Append to an existing date heading when one matches today; do not
+rewrite past entries. Only log substantive changes — not typo fixes.
+
+---
+
+## 5. `.okfignore` (local extension)
+
+The spec has no ignore mechanism, so this is a **house extension**, honoured by the
+scripts in this skill only: a root `.okfignore` of gitignore-style globs listing `.md`
+files that are deliberately *not* knowledge documents. Consumers of the bundle tolerate
+unknown files, so this does not break conformance for anything that actually is a
+concept document — but be honest about what you park here.
+
+Defaults applied even without the file: `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+`LICENSE.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md`; agent
+tooling dirs (`.github/**`, `.claude/**`, `.agents/**`, `.tessl/**`, `.copilot/**`,
+`.cursor/**`, `.gemini/**`, `.windsurf/**`, `.idea/**`, `.vscode/**`, `graphify-out/**`);
+and build/vendor dirs (`node_modules/**`, `vendor/**`, `.venv/**`, `venv/**`, `target/**`,
+`build/**`, `dist/**`, `site-packages/**`, `.git/**`).
+
+---
+
+## 6. Validate — always
+
+`$OKF_SKILL` below is this skill's own directory (the one holding this `SKILL.md`) —
+`.agents/skills/tessl__okf`, `.claude/skills/okf`, or a tessl plugin path, depending on
+how it was installed. Resolve it once per session:
+
+```bash
+OKF_SKILL=$(ls -d {.agents/skills/tessl__okf,.claude/skills/okf,.tessl/plugins/*/okf/skills/okf,~/.claude/skills/okf} 2>/dev/null | head -1)
+```
+
+```bash
+python3 "$OKF_SKILL/scripts/okf_validate.py" .            # whole repo
+python3 "$OKF_SKILL/scripts/okf_validate.py" docs/x.md    # single file, after an edit
+python3 "$OKF_SKILL/scripts/okf_validate.py" . --strict   # warnings become errors
+```
+
+Exit 0 = conformant. Exit 1 = errors printed as `path:line: ERROR: …`. `WARN` lines are
+house guidance (missing `title`/`description`, missing `index.md`, broken link, bad actor
+or timestamp shape, past `stale_after`) — fix them unless there is a reason not to.
+
+The validator is stdlib-only; it uses PyYAML when importable and falls back to a tolerant
+line parser otherwise.
+
+## 7. Auto-activation hook
+
+[hooks/README.md](hooks/README.md) installs `hooks/okf_md_hook.py` as a `PostToolUse`
+hook on `Write|Edit|MultiEdit`. It validates any `.md` file just written and fails the
+tool call with the violations on stderr, which brings you back here to fix them. Install
+it per repo (`.claude/settings.json`) or globally (`~/.claude/settings.json`).
+
+---
+
+## 8. Definition of done
+
+- [ ] Every touched non-reserved `.md` has frontmatter with a non-empty `type`.
+- [ ] `title` + `description` present; `description` matches its `index.md` entry.
+- [ ] No frontmatter added to any `index.md` / `log.md` (bundle root: `okf_version` only).
+- [ ] Repo root `index.md` exists and reaches `docs/` and `specs/`.
+- [ ] Enclosing `index.md` regenerated; `log.md` appended for substantive changes.
+- [ ] No `verified` entries invented on a human's behalf.
+- [ ] `okf_validate.py .` exits 0.
