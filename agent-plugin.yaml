@@ -1,0 +1,25 @@
+# Author: Sergei Beilin (https://github.com/saabeilin). Schema v1 has no author field.
+# Keep version, author and description in lockstep with tile.json.
+schemaVersion: 1
+name: saabeilin/okf
+version: 0.1.0
+description: >-
+  Open Knowledge Format (OKF v0.2) conventions for repository documentation:
+  frontmatter on every doc, index.md bundle roots, log.md history, plus a
+  validator and an auto-activation hook.
+source:
+  repository: https://github.com/saabeilin/okf
+artifacts:
+  rules:
+    - id: okf-documentation
+      path: rules/okf-documentation.md
+      activation:
+        mode: always
+  skills:
+    # Ships SKILL.md, REFERENCE.md, MIGRATION.md, scripts/ and hooks/ as one tree.
+    - id: okf
+      path: skills/okf
+  hooks:
+    - id: okf-md-hook
+      event: post-tool-use
+      path: skills/okf/hooks/okf_md_hook.py

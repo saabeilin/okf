@@ -14,7 +14,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+HOOK = Path(__file__).resolve()
+SKILL_ID = "okf"
+
+
+def find_scripts() -> Path | None:
+    """Locate the skill's scripts/ directory.
+
+    In the source tree (and tessl or copied installs) the hook sits in <skill>/hooks/.
+    ACR copies the hook alone to .<agent>/hooks/acr__<owner>__<repo>__<hook-id>/ and
+    the skill to .<agent>/skills/acr__<owner>__<repo>__okf/.
+    """
+    candidates = [HOOK.parent.parent / "scripts"]
+    prefix, sep, _ = HOOK.parent.name.rpartition("__")
+    if sep and prefix.startswith("acr__"):
+        candidates.append(HOOK.parents[2] / "skills" / f"{prefix}__{SKILL_ID}" / "scripts")
+    return next((c for c in candidates if (c / "okf_validate.py").is_file()), None)
 
 
 def main() -> int:
@@ -35,8 +50,12 @@ def main() -> int:
     if path.suffix.lower() != ".md" or not path.is_file():
         return 0
 
+    scripts = find_scripts()
+    if scripts is None:  # skill not installed next to the hook — don't block the session
+        return 0
+
     result = subprocess.run(
-        [sys.executable, str(SCRIPTS / "okf_validate.py"), str(path), "--quiet"],
+        [sys.executable, str(scripts / "okf_validate.py"), str(path), "--quiet"],
         capture_output=True, text=True,
     )
     if result.returncode == 0:

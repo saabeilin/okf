@@ -15,6 +15,7 @@ import re
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True  # keep installed skill trees free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from okf_common import (  # noqa: E402
     ACTOR_RE, DATE_HEADING_RE, ISO_INSTANT_RE, RESERVED, STATUSES,

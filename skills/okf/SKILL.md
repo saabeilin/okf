@@ -220,11 +220,12 @@ and build/vendor dirs (`node_modules/**`, `vendor/**`, `.venv/**`, `venv/**`, `t
 ## 6. Validate — always
 
 `$OKF_SKILL` below is this skill's own directory (the one holding this `SKILL.md`) —
-`.agents/skills/tessl__okf`, `.claude/skills/okf`, or a tessl plugin path, depending on
-how it was installed. Resolve it once per session:
+`.agents/skills/tessl__okf`, `.claude/skills/okf`, `.claude/skills/acr__saabeilin__okf__okf`
+(ACR), or a tessl plugin path, depending on how it was installed. Resolve it once per
+session:
 
 ```bash
-OKF_SKILL=$(ls -d {.agents/skills/tessl__okf,.claude/skills/okf,.tessl/plugins/*/okf/skills/okf,~/.claude/skills/okf} 2>/dev/null | head -1)
+OKF_SKILL=$(ls -d {.agents/skills/tessl__okf,.claude/skills/okf,.{claude,codex,cursor}/skills/acr__*__okf,.tessl/plugins/*/okf/skills/okf,~/.tessl/plugins/*/okf/skills/okf,~/.claude/skills/okf} 2>/dev/null | head -1)
 ```
 
 ```bash

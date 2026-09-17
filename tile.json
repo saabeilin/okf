@@ -1,8 +1,13 @@
 {
   "name": "saabeilin/okf",
   "version": "0.1.0",
-  "summary": "When writing or editing Markdown documentation in a repository",
+  "summary": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator and an auto-activation hook.",
   "description": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator and an auto-activation hook.",
+  "author": {
+    "name": "Sergei Beilin",
+    "url": "https://github.com/saabeilin"
+  },
+  "repository": "https://github.com/saabeilin/okf",
   "private": true,
   "skills": {
     "okf": {

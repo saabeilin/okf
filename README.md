@@ -21,13 +21,13 @@ Two distribution channels, one source of truth on disk:
 
 ```bash
 tessl install saabeilin/okf      # after `tessl tile publish` from this directory
-acr install saabeilin/okf         # after `acr publish` (needs a tagged GitHub Release)
+acr install github:saabeilin/okf  # after `acr publish` (needs a tagged GitHub Release)
 ```
 
-The ACR manifest is `../agent-plugin.yaml` — ACR requires it at the **repository** root,
-so its paths carry the `okf/` prefix and it declares the rule, the skill, the three
-scripts, and the `post-tool-use` hook. Bump `version:` there in lockstep with
-`tile.json`, and re-root the paths if this tile is ever split into its own repo.
+The ACR manifest is `agent-plugin.yaml` at the repository root. It declares the rule, the
+skill (the scripts ship inside its tree), and the `post-tool-use` hook, and ACR wires the
+hook into each agent's settings. Keep `version:` in lockstep with `tile.json`, and check
+it with `acr validate`.
 
 Without tessl, copy `skills/okf/` to `~/.claude/skills/okf/` (global) or
 `<repo>/.claude/skills/okf/` (per repo).
