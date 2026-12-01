@@ -2,7 +2,8 @@
 """PostToolUse hook: enforce OKF on every Markdown file Claude writes.
 
 Reads the hook payload on stdin. When the tool touched a `.md` file that is part of an
-OKF bundle, it runs okf_validate.py on that file. On violations it exits 2 with the
+OKF bundle (`okf_validate.py --in-scope`), it runs okf_validate.py on that file. Files
+outside the bundle are never checked. On violations it exits 2 with the
 findings on stderr, which feeds them back to Claude to fix (see the `okf` skill).
 
 Exit codes: 0 = clean / not applicable, 2 = violations reported.
@@ -54,8 +55,15 @@ def main() -> int:
     if scripts is None:  # skill not installed next to the hook — don't block the session
         return 0
 
+    validator = str(scripts / "okf_validate.py")
+    scope = subprocess.run(
+        [sys.executable, validator, "--in-scope", str(path)], capture_output=True, text=True,
+    )
+    if scope.returncode != 0:  # outside the OKF bundle (3), or the check failed
+        return 0
+
     result = subprocess.run(
-        [sys.executable, str(scripts / "okf_validate.py"), str(path), "--quiet"],
+        [sys.executable, validator, str(path), "--quiet"],
         capture_output=True, text=True,
     )
     if result.returncode == 0:

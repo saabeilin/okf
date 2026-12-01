@@ -1,8 +1,8 @@
 {
   "name": "saabeilin/okf",
-  "version": "0.1.0",
-  "summary": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator and an auto-activation hook.",
-  "description": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator and an auto-activation hook.",
+  "version": "0.2.0",
+  "summary": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator, an auto-activation hook and a scope guard.",
+  "description": "Open Knowledge Format (OKF v0.2) conventions for repository documentation: frontmatter on every doc, index.md bundle roots, log.md history, plus a validator, an auto-activation hook and a scope guard.",
   "author": {
     "name": "Sergei Beilin",
     "url": "https://github.com/saabeilin"
