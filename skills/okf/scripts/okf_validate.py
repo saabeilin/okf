@@ -3,14 +3,20 @@
 
 Usage:
   okf_validate.py [PATH ...] [--strict] [--quiet] [--no-links]
+  okf_validate.py --in-scope PATH
+  okf_validate.py --report-out-of-scope [PATH]
 
-Exit 0 when conformant, 1 when any ERROR (or, with --strict, any WARN) is reported.
+Exit 0 when conformant, 1 when any ERROR (or, with --strict, any WARN) is reported,
+2 when a path does not exist. `--in-scope` exits 0 for a file in the OKF bundle and 3 for
+one outside it, naming the rule that excluded it. `--report-out-of-scope` lists files
+outside the bundle that already look like OKF documents; it changes nothing and exits 0.
 Spec: https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SPEC.md
 """
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
 import re
 import sys
 from pathlib import Path
@@ -18,9 +24,11 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # keep installed skill trees free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from okf_common import (  # noqa: E402
-    ACTOR_RE, DATE_HEADING_RE, ISO_INSTANT_RE, RESERVED, STATUSES,
-    find_root, frontmatter_of, is_ignored, iter_markdown, load_ignores,
+    ACTOR_RE, DATE_HEADING_RE, ISO_INSTANT_RE, RESERVED, STATUSES, Scope,
+    find_root, frontmatter_of, normalize, okf_markers, top_level_keys,
 )
+
+EXIT_OUT_OF_SCOPE = 3
 
 LINK_RE = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -36,7 +44,7 @@ class Report:
         if self.root is None:
             return str(path)
         try:
-            return path.resolve().relative_to(self.root.resolve()).as_posix()
+            return normalize(path).relative_to(normalize(self.root)).as_posix()
         except ValueError:
             return str(path)
 
@@ -185,9 +193,69 @@ def check_links(rep: Report, path: Path, root: Path) -> None:
                 rep.warn(path, lineno, f"broken link: {target}")
 
 
+def show(path: Path, root: Path) -> str:
+    try:
+        return normalize(path).relative_to(normalize(root)).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def in_scope_mode(raw: str, root_arg: str | None) -> int:
+    path = Path(raw)
+    root = normalize(Path(root_arg)) if root_arg else find_root(normalize(path))
+    exclusion = Scope(root).file_exclusion(path)
+    if exclusion is None:
+        print(f"in scope: {show(path, root)}")
+        return 0
+    print(f"out of scope: {show(path, root)} ({exclusion})")
+    return EXIT_OUT_OF_SCOPE
+
+
+def report_mode(raw: str, root_arg: str | None) -> int:
+    target = Path(raw)
+    if not target.exists():
+        print(f"okf_validate: no such path: {target}", file=sys.stderr)
+        return 2
+    root = normalize(Path(root_arg)) if root_arg else find_root(normalize(target))
+    scope = Scope(root)
+    if target.is_file():
+        files = [normalize(target)]
+    else:
+        files = []
+        for dirpath, dirnames, filenames in os.walk(normalize(target)):
+            dirnames[:] = sorted(d for d in dirnames if d != ".git")
+            files += [Path(dirpath) / n for n in filenames if n.endswith(".md")]
+    scope.git_ignored(files)  # one batched git call; file_exclusion reads the cache
+    hits = []
+    for path in sorted(files):
+        exclusion = scope.file_exclusion(path)
+        if exclusion is None:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        markers = okf_markers(path.name, None, top_level_keys(text))
+        if markers:
+            hits.append(f"{show(path, root)}: {'; '.join(markers)} ({exclusion})")
+    for line in hits:
+        print(line)
+    if hits:
+        print(f"\nokf: {len(hits)} out-of-scope file(s) with OKF markers under {root} — "
+              "review each and revert the OKF parts by hand")
+    else:
+        print("okf: no out-of-scope files with OKF markers")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate docs against OKF v0.2.")
-    parser.add_argument("paths", nargs="*", default=["."])
+    parser.add_argument("paths", nargs="*", default=[])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--in-scope", metavar="PATH",
+                      help="say whether PATH is in the OKF bundle (exit 0) or not (exit 3)")
+    mode.add_argument("--report-out-of-scope", action="store_true",
+                      help="list out-of-scope .md files that carry OKF markers; read-only")
     parser.add_argument("--strict", action="store_true",
                         help="treat warnings as errors")
     parser.add_argument("--quiet", action="store_true",
@@ -197,26 +265,35 @@ def main() -> int:
     parser.add_argument("--root", help="override the bundle root")
     args = parser.parse_args()
 
+    if args.in_scope:
+        if args.paths:
+            parser.error("--in-scope takes exactly one PATH and no positional paths")
+        return in_scope_mode(args.in_scope, args.root)
+    if args.report_out_of_scope:
+        if len(args.paths) > 1:
+            parser.error("--report-out-of-scope takes at most one PATH")
+        return report_mode((args.paths or ["."])[0], args.root)
+
     targets = [Path(p) for p in (args.paths or ["."])]
     missing = [t for t in targets if not t.exists()]
     if missing:
         print(f"okf_validate: no such path: {missing[0]}", file=sys.stderr)
         return 2
 
-    root = Path(args.root).resolve() if args.root else find_root(targets[0].resolve())
-    patterns = load_ignores(root)
+    root = normalize(Path(args.root)) if args.root else find_root(normalize(targets[0]))
+    scope = Scope(root)
     rep = Report(root)
     checked = 0
     dirs_with_concepts: set[Path] = set()
 
     for target in targets:
-        for path in iter_markdown(target, root, patterns):
+        for path in scope.iter_markdown(target):
             checked += 1
             name = path.name
             if name in RESERVED:
                 if name == "index.md":
                     check_index(rep, path, root,
-                                path.resolve().parent == root.resolve())
+                                path.parent == root)
                 else:
                     check_log(rep, path)
             else:
@@ -233,7 +310,8 @@ def main() -> int:
                 check_links(rep, path, root)
 
     root_index = root / "index.md"
-    if not root_index.exists() and not is_ignored(root_index, root, patterns):
+    # Only a run that checked bundle files can say the bundle lacks its root index.
+    if checked and not root_index.exists() and scope.in_scope(root_index):
         rep.error(root_index, 1, "bundle root has no index.md (house rule)")
     for directory in sorted(dirs_with_concepts):
         if not (directory / "index.md").exists():

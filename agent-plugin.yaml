@@ -2,11 +2,11 @@
 # Keep version, author and description in lockstep with tile.json.
 schemaVersion: 1
 name: saabeilin/okf
-version: 0.1.0
+version: 0.2.0
 description: >-
   Open Knowledge Format (OKF v0.2) conventions for repository documentation:
   frontmatter on every doc, index.md bundle roots, log.md history, plus a
-  validator and an auto-activation hook.
+  validator, an auto-activation hook and a scope guard.
 source:
   repository: https://github.com/saabeilin/okf
 artifacts:
@@ -20,6 +20,9 @@ artifacts:
     - id: okf
       path: skills/okf
   hooks:
+    - id: okf-scope-guard
+      event: pre-tool-use
+      path: skills/okf/hooks/okf_scope_guard.py
     - id: okf-md-hook
       event: post-tool-use
       path: skills/okf/hooks/okf_md_hook.py

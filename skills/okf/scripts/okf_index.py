@@ -19,7 +19,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True  # keep installed skill trees free of __pycache__
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from okf_common import (  # noqa: E402
-    RESERVED, find_root, first_sentence, frontmatter_of, is_ignored, load_ignores,
+    RESERVED, Scope, find_root, first_sentence, frontmatter_of, normalize,
 )
 
 ENTRY_RE = re.compile(r"^\s*[*-]\s+\[[^\]]*\]\(([^)\s]+)\)\s*(?:-\s*(.*))?$")
@@ -76,7 +76,9 @@ def existing_entries(index: Path) -> dict[str, tuple[str, str]]:
     return mapping
 
 
-def build(directory: Path, root: Path, patterns: list[str], title: str | None) -> str:
+def build(directory: Path, root: Path, docs: list[Path], subdirs: list[Path],
+          title: str | None) -> str:
+    """Render `directory`'s index from its in-scope `docs` and `subdirs` with docs."""
     index = directory / "index.md"
     previous = existing_entries(index)
     sections: dict[str, list[str]] = {}
@@ -84,9 +86,7 @@ def build(directory: Path, root: Path, patterns: list[str], title: str | None) -
     def add(section: str, line: str) -> None:
         sections.setdefault(section, []).append(line)
 
-    for doc in sorted(directory.glob("*.md")):
-        if doc.name in RESERVED or is_ignored(doc, root, patterns):
-            continue
+    for doc in docs:
         doc_title, description = describe(doc)
         link = doc.name
         prior_section, prior_description = previous.get(link, ("", ""))
@@ -94,15 +94,7 @@ def build(directory: Path, root: Path, patterns: list[str], title: str | None) -
         line = f"* [{doc_title}]({link})" + (f" - {description}" if description else "")
         add(prior_section or DOC_SECTION, line)
 
-    for sub in sorted(p for p in directory.iterdir() if p.is_dir()):
-        if is_ignored(sub / "x.md", root, patterns) or sub.name.startswith("."):
-            continue
-        has_docs = any(
-            not is_ignored(md, root, patterns) and md.name not in RESERVED
-            for md in sub.rglob("*.md")
-        )
-        if not has_docs:
-            continue
+    for sub in subdirs:
         link = f"{sub.name}/"
         prior_section, description = previous.get(link, ("", ""))
         line = f"* [{link}]({link})" + (f" - {description}" if description else "")
@@ -111,7 +103,7 @@ def build(directory: Path, root: Path, patterns: list[str], title: str | None) -
     if not sections:
         return ""
 
-    is_root = directory.resolve() == root.resolve()
+    is_root = directory == root
     out: list[str] = []
     if is_root:
         out += ["---", 'okf_version: "0.2"', "---", ""]
@@ -140,25 +132,45 @@ def main() -> int:
     parser.add_argument("--root", help="override the bundle root")
     args = parser.parse_args()
 
-    start = Path(args.path).resolve()
+    start = normalize(Path(args.path))
     if not start.is_dir():
         start = start.parent
-    root = Path(args.root).resolve() if args.root else find_root(start)
-    patterns = load_ignores(root)
+    root = normalize(Path(args.root)) if args.root else find_root(start)
+    scope = Scope(root)
+    if scope.dir_exclusion(start) is not None:
+        print(f"okf_index: {start} is outside the OKF bundle ({scope.dir_exclusion(start)})")
+        return 0
 
-    directories = [start]
-    if not args.no_recurse:
-        directories += [
-            d for d in sorted(start.rglob("*"))
-            if d.is_dir() and not d.name.startswith(".")
-            and not is_ignored(d / "x.md", root, patterns)
-        ]
+    # One scoped walk (one git call) feeds every directory: the in-scope concept docs
+    # each directory holds, and which subdirectories hold any below them.
+    docs_by_dir: dict[Path, list[Path]] = {}
+    subdirs_by_dir: dict[Path, set[Path]] = {}
+    for doc in scope.iter_markdown(start, recurse=not args.no_recurse):
+        if doc.name in RESERVED:
+            continue
+        docs_by_dir.setdefault(doc.parent, []).append(doc)
+        child = doc.parent
+        while child != start and start in child.parents:
+            subdirs_by_dir.setdefault(child.parent, set()).add(child)
+            child = child.parent
+    if args.no_recurse:
+        subdirs_by_dir[start] = {
+            sub for sub in start.iterdir()
+            if sub.is_dir() and scope.dir_exclusion(sub) is None
+            and any(d.name not in RESERVED for d in scope.iter_markdown(sub))
+        }
+
+    directories = {start, *docs_by_dir, *subdirs_by_dir}
+    if args.no_recurse:
+        directories = {start}
     # deepest first: a parent index renders after the children it links to exist
-    directories.sort(key=lambda d: len(d.parts), reverse=True)
+    ordered = sorted(directories, key=lambda d: (len(d.parts), str(d)), reverse=True)
 
     written = 0
-    for directory in directories:
-        content = build(directory, root, patterns, args.title if directory == start else None)
+    for directory in ordered:
+        content = build(directory, root, sorted(docs_by_dir.get(directory, [])),
+                        sorted(subdirs_by_dir.get(directory, set())),
+                        args.title if directory == start else None)
         if not content:
             continue
         index = directory / "index.md"

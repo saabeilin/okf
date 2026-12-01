@@ -4,11 +4,15 @@ description: >
   Open Knowledge Format (OKF v0.2) is the mandatory documentation format for all
   repositories: every Markdown document carries YAML frontmatter with a `type`,
   every directory has an `index.md`, and the repo root has a bundle-root
-  `index.md`. Use this skill ALWAYS BEFORE creating or editing ANY `.md` file —
-  including files under `docs/`, `specs/`, `adr/`, `README`-adjacent docs, and
-  the root `index.md`. Also use it when asked to convert a repo to OKF, add or
-  fix documentation frontmatter, refresh an `index.md` or `log.md`, check
-  whether docs are OKF-conformant, or when a hook reports an OKF violation.
+  `index.md`. Use this skill ALWAYS BEFORE creating or editing a `.md` file in
+  the repo's OKF bundle — every `.md` under the repo root except skills, plugin
+  trees, agent memory, git-ignored files and anything under a dot-directory,
+  which keep their own format (typically `docs/`, `specs/`, `adr/`, root
+  `index.md`). When unsure whether a file is in the bundle, run
+  `okf_validate.py --in-scope <path>`. Also use it when asked to convert
+  a repo to OKF, add or fix documentation frontmatter, refresh an `index.md` or
+  `log.md`, check whether docs are OKF-conformant, or when a hook reports an OKF
+  violation.
 ---
 
 # OKF — Open Knowledge Format for repository docs
@@ -17,9 +21,15 @@ Spec: <https://github.com/GoogleCloudPlatform/open-knowledge-format/blob/main/SP
 Condensed field reference: [REFERENCE.md](REFERENCE.md). One-time repo conversion:
 [MIGRATION.md](MIGRATION.md).
 
-**Plain Markdown docs are no longer acceptable.** Every `.md` file this repo ships is
+**Plain Markdown docs are no longer acceptable.** Every `.md` file in the OKF bundle is
 either a *concept document* (has frontmatter) or a *reserved file* (`index.md`,
 `log.md` — never frontmatter, except the bundle root's `okf_version`).
+
+**Files outside the bundle are not yours to convert.** Skills (`SKILL.md` trees), plugin
+trees, agent memory and anything under a dot-directory (`.claude/`, `.codex/`,
+`.github/`, …) keep the format their own tooling expects. Edit them in that format; never
+add OKF frontmatter to them and never create `index.md` or `log.md` beside them. §5 lists
+the scope rules; when unsure, run `okf_validate.py --in-scope <path>`.
 
 ---
 
@@ -29,8 +39,9 @@ Before you write a Markdown file, answer three questions:
 
 | Question | Answer |
 |---|---|
+| Is it outside the bundle (§5)? | Not an OKF file → edit it in its existing format and stop here. |
 | Is it `index.md` or `log.md`? | Reserved file → §3 / §4. **No frontmatter** (except bundle-root `okf_version`). |
-| Is it any other `.md`? | Concept document → **must** open with a frontmatter block containing a non-empty `type`. |
+| Is it any other `.md` in the bundle? | Concept document → **must** open with a frontmatter block containing a non-empty `type`. |
 | Did I add, rename, delete or retitle a document? | Update the enclosing `index.md`, and append an entry to the nearest `log.md`. |
 
 Then run the validator (§6). Do not report documentation work as done until it exits 0.
@@ -200,20 +211,39 @@ rewrite past entries. Only log substantive changes — not typo fixes.
 
 ---
 
-## 5. `.okfignore` (local extension)
+## 5. Scope — what is in the bundle
 
-The spec has no ignore mechanism, so this is a **house extension**, honoured by the
-scripts in this skill only: a root `.okfignore` of gitignore-style globs listing `.md`
-files that are deliberately *not* knowledge documents. Consumers of the bundle tolerate
-unknown files, so this does not break conformance for anything that actually is a
-concept document — but be honest about what you park here.
+The OKF bundle is every `.md` file under the bundle root (the repo root) **except**
+those excluded by these rules, checked in this order:
 
-Defaults applied even without the file: `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
-`LICENSE.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md`; agent
-tooling dirs (`.github/**`, `.claude/**`, `.agents/**`, `.tessl/**`, `.copilot/**`,
-`.cursor/**`, `.gemini/**`, `.windsurf/**`, `.idea/**`, `.vscode/**`, `graphify-out/**`);
-and build/vendor dirs (`node_modules/**`, `vendor/**`, `.venv/**`, `venv/**`, `target/**`,
-`build/**`, `dist/**`, `site-packages/**`, `.git/**`).
+1. **Dot-directories** — any path segment, or the file name, starting with `.`
+   (`.claude/`, `.codex/`, `.github/`, `.kiro/`, `.venv/`, `.notes.md`, …). Always out;
+   nothing can put them back. Only the path below the bundle root counts, so a repo
+   checked out under `~/.herdr/worktrees/` is still in scope.
+2. **Ignore patterns** — the defaults (`README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`,
+   `LICENSE.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, `AGENTS.md`, `CLAUDE.md`,
+   `graphify-out/**`, `node_modules/**`, `vendor/**`, `venv/**`, `target/**`, `build/**`,
+   `dist/**`, `site-packages/**`) plus the root `.okfignore`.
+3. **Skill directories** — a directory holding `SKILL.md`, at any depth including the
+   root, with everything below it.
+4. **Plugin directories** — a directory *below* the root holding `tile.json`,
+   `agent-plugin.yaml` or `.claude-plugin/`, with everything below it. A manifest at the
+   root does not take the repo out of scope, so a plugin repo can still have OKF `docs/`.
+5. **Git-ignored files** — anything `git check-ignore` reports (tracked files never
+   are). Skipped when there is no git.
+
+`.okfignore` is a **house extension** (the spec has no ignore mechanism), honoured by the
+scripts in this skill only: gitignore-style globs for `.md` files that are deliberately
+*not* knowledge documents, e.g. `rules/**` in a plugin repo or `docs/vendor/**`. Be
+honest about what you park there.
+
+Ask the scripts rather than guessing:
+
+```bash
+python3 "$OKF_SKILL/scripts/okf_validate.py" --in-scope path/to/file.md   # exit 0 in, 3 out
+```
+
+Every script — validator, index generator and both hooks — uses these same rules.
 
 ---
 
@@ -232,27 +262,41 @@ OKF_SKILL=$(ls -d {.agents/skills/tessl__okf,.claude/skills/okf,.{claude,codex,c
 python3 "$OKF_SKILL/scripts/okf_validate.py" .            # whole repo
 python3 "$OKF_SKILL/scripts/okf_validate.py" docs/x.md    # single file, after an edit
 python3 "$OKF_SKILL/scripts/okf_validate.py" . --strict   # warnings become errors
+python3 "$OKF_SKILL/scripts/okf_validate.py" --in-scope docs/x.md   # is it in the bundle?
+python3 "$OKF_SKILL/scripts/okf_validate.py" --report-out-of-scope .  # OKF leaked outside
 ```
 
-Exit 0 = conformant. Exit 1 = errors printed as `path:line: ERROR: …`. `WARN` lines are
+Exit 0 = conformant. Exit 1 = errors printed as `path:line: ERROR: …`. The validator
+skips out-of-scope files silently.
+
+`--report-out-of-scope` lists files outside the bundle that already look like OKF
+(`index.md`/`log.md`, `okf_version`, or `type` plus `title`/`description`), usually left by
+an earlier conversion. It changes nothing; review each hit and revert the OKF parts by
+hand, because only the file's owner knows whether a `type:` key is theirs. `WARN` lines are
 house guidance (missing `title`/`description`, missing `index.md`, broken link, bad actor
 or timestamp shape, past `stale_after`) — fix them unless there is a reason not to.
 
 The validator is stdlib-only; it uses PyYAML when importable and falls back to a tolerant
 line parser otherwise.
 
-## 7. Auto-activation hook
+## 7. Hooks
 
-[hooks/README.md](hooks/README.md) installs `hooks/okf_md_hook.py` as a `PostToolUse`
-hook on `Write|Edit|MultiEdit`. It validates any `.md` file just written and fails the
-tool call with the violations on stderr, which brings you back here to fix them. Install
-it per repo (`.claude/settings.json`) or globally (`~/.claude/settings.json`).
+[hooks/README.md](hooks/README.md) installs two hooks on `Write|Edit|MultiEdit`, per repo
+(`.claude/settings.json`) or globally (`~/.claude/settings.json`):
+
+- `hooks/okf_md_hook.py` (`PostToolUse`) validates any in-scope `.md` file just written
+  and fails the tool call with the violations on stderr, which brings you back here.
+- `hooks/okf_scope_guard.py` (`PreToolUse`) blocks an edit that would turn an
+  out-of-scope file into an OKF document. If it fires, make the edit without the OKF
+  parts — do not move the file into the bundle to get around it.
 
 ---
 
 ## 8. Definition of done
 
-- [ ] Every touched non-reserved `.md` has frontmatter with a non-empty `type`.
+- [ ] Every touched non-reserved `.md` **in the bundle** has frontmatter with a non-empty
+  `type`.
+- [ ] No OKF frontmatter, `index.md` or `log.md` added outside the bundle (§5).
 - [ ] `title` + `description` present; `description` matches its `index.md` entry.
 - [ ] No frontmatter added to any `index.md` / `log.md` (bundle root: `okf_version` only).
 - [ ] Repo root `index.md` exists and reaches `docs/` and `specs/`.

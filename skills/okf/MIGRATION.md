@@ -5,18 +5,26 @@ One-time procedure. Run it once per repo, in one commit, then rely on the hook a
 
 ## 1. Survey
 
+Let the scripts decide what is in the bundle — never start from `git ls-files '*.md'`,
+which also lists skills, plugin trees and agent files that OKF must not touch (SKILL.md
+§5):
+
 ```bash
-git ls-files '*.md' | sort
-git ls-files '*.md' | xargs -I{} sh -c 'head -1 "{}" | grep -q "^---$" || echo "{}"'   # missing frontmatter
+python3 "$OKF_SKILL/scripts/okf_validate.py" . --no-links   # in-scope files only
+python3 "$OKF_SKILL/scripts/okf_validate.py" --report-out-of-scope .   # earlier leaks
 ```
 
-Classify every hit into: **concept document**, **reserved** (`index.md`/`log.md`), or
-**not knowledge** (README, CHANGELOG, agent instruction files, vendored docs).
+The validator lists only in-scope files; the ones it reports as lacking frontmatter are
+your candidates. Classify each into: **concept document**, **reserved**
+(`index.md`/`log.md`), or **not knowledge** (vendored docs, generated files). If a file
+looks out of place, check it with `okf_validate.py --in-scope <path>`. Revert any hit
+from the out-of-scope report by hand, in its own commit.
 
 ## 2. Park the non-knowledge files
 
-Write a root `.okfignore` (gitignore-style globs) for the third bucket. Defaults in
-SKILL.md §5 already cover the usual suspects; add repo-specific ones, e.g.:
+Write a root `.okfignore` (gitignore-style globs) for the third bucket. The scope rules
+in SKILL.md §5 already exclude dot-directories, skill and plugin trees, git-ignored files
+and the usual READMEs; add repo-specific ones, e.g.:
 
 ```
 docs/vendor/**
@@ -84,8 +92,8 @@ python3 "$OKF_SKILL/scripts/okf_validate.py" . --strict
 Resolve every `ERROR`. Each remaining `WARN` needs either a fix or a one-line reason in
 the PR description.
 
-## 9. Wire the hook
+## 9. Wire the hooks
 
-Install the `PostToolUse` hook from `hooks/README.md` into the repo's
-`.claude/settings.json` so the next agent that writes Markdown here gets caught
-immediately. Add the validator to CI if the repo has a lint job.
+Install both hooks from `hooks/README.md` into the repo's `.claude/settings.json`: the
+`PostToolUse` validator catches the next non-conformant doc, and the `PreToolUse` guard
+stops OKF leaking into skills, agent memory and dot-directories. Add the validator to CI if the repo has a lint job.
